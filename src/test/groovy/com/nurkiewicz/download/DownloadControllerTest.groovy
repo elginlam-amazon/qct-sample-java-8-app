@@ -26,7 +26,13 @@ class DownloadControllerSpec extends Specification {
 
 	private MockMvc mockMvc
 
-	private static final String TEXT_FILE = '/download/' + FileExamples.TXT_FILE_UUID + '/file.txt';
+	// Built in a method on purpose: the Groovy compiler inlines constant expressions of
+	// static final fields, which would bake in a TXT_FILE_UUID generated at compile time.
+	private static final String TEXT_FILE = textFilePath()
+
+	private static String textFilePath() {
+		'/download/' + FileExamples.TXT_FILE_UUID + '/file.txt'
+	}
 
 	@Autowired
 	public void setWebApplicationContext(WebApplicationContext wac) {
