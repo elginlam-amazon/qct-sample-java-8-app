@@ -26,7 +26,9 @@ class DownloadControllerSpec extends Specification {
 
 	private MockMvc mockMvc
 
-	private static final String TEXT_FILE = '/download/' + FileExamples.TXT_FILE_UUID + '/file.txt';
+	// toString() keeps this off Groovy's constant-folding path: without it the compiler
+	// inlines the build-time value of the random TXT_FILE_UUID into the class file.
+	private static final String TEXT_FILE = '/download/' + FileExamples.TXT_FILE_UUID.toString() + '/file.txt';
 
 	@Autowired
 	public void setWebApplicationContext(WebApplicationContext wac) {
