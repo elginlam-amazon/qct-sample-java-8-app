@@ -1,0 +1,96 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  schedule:
+    # Re-scan dependencies weekly: a coordinate that is clean today can be
+    # reported vulnerable tomorrow without anything in the repo changing.
+    - cron: '0 6 * * 1'
+
+env:
+  EXPECTED_TESTS: 12
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+
+      - name: Build and test
+        # pipefail matters: without it `tee` swallows a non-zero Maven exit status.
+        shell: bash
+        run: |
+          set -o pipefail
+          mvn -B clean verify | tee build.log
+
+      - name: Assert the Spock suite actually ran
+        # The gmavenplus-plugin and the surefire **/*Spec.java include are what make the
+        # suite run at all. Without them the build still succeeds having executed nothing,
+        # so assert the exact count rather than trusting the exit code. If you add or
+        # remove a test, update EXPECTED_TESTS deliberately.
+        run: |
+          expected="Tests run: ${EXPECTED_TESTS}, Failures: 0, Errors: 0, Skipped: 0"
+          if ! grep -qF "$expected" build.log; then
+            echo "::error::Expected '$expected' in the build output. Actual totals:"
+            grep -E "Tests run:" build.log || echo "  (no 'Tests run:' line at all - the suite did not execute)"
+            exit 1
+          fi
+          echo "OK: $expected"
+
+  cve-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+
+      - name: Resolve dependency coordinates
+        # Scan what Maven actually resolves, not what the pom declares: almost every
+        # version here comes from the Spring Boot BOM and never appears in the pom.
+        run: mvn -B dependency:list -DoutputFile=deps.txt -DappendOutput=false
+
+      - name: Query OSV for known vulnerabilities
+        run: |
+          python3 -I - <<'PY'
+          import json, re, sys, urllib.request
+
+          queries, names = [], []
+          for line in open('deps.txt'):
+              m = re.match(r'^([\w.\-]+):([\w.\-]+):\w+:([\w.\-]+):', line.strip())
+              if not m:
+                  continue
+              group, artifact, version = m.groups()
+              names.append(f'{group}:{artifact}:{version}')
+              queries.append({'package': {'name': f'{group}:{artifact}',
+                                          'ecosystem': 'Maven'},
+                              'version': version})
+
+          if not queries:
+              sys.exit('No coordinates parsed from deps.txt')
+
+          request = urllib.request.Request(
+              'https://api.osv.dev/v1/querybatch',
+              data=json.dumps({'queries': queries}).encode(),
+              headers={'Content-Type': 'application/json'})
+          results = json.load(urllib.request.urlopen(request, timeout=120))['results']
+
+          findings = [(name, [v['id'] for v in (r.get('vulns') or [])])
+                      for name, r in zip(names, results) if r.get('vulns')]
+
+          for name, ids in findings:
+              print(f'::error::{name} -> {", ".join(ids)}')
+          print(f'Scanned {len(names)} resolved coordinates; '
+                f'{len(findings)} with findings.')
+          sys.exit(1 if findings else 0)
+          PY
