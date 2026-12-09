@@ -51,6 +51,47 @@ class DownloadControllerSpec extends Specification {
 					.andExpect(content().bytes(new byte[0]))
 	}
 
+	def 'should redirect to URL with file name on GET'() {
+		expect:
+			mockMvc
+					.perform(
+						get(uuidOnly()))
+					.andExpect(
+						status().isMovedPermanently())
+					.andExpect(
+						header().string(LOCATION, uuidOnly() + '/' + FileExamples.TXT_FILE.originalName))
+	}
+
+	def 'should redirect to URL with file name on HEAD'() {
+		expect:
+			mockMvc
+					.perform(
+						head(uuidOnly()))
+					.andExpect(
+						status().isMovedPermanently())
+					.andExpect(
+						header().string(LOCATION, uuidOnly() + '/' + FileExamples.TXT_FILE.originalName))
+	}
+
+	def 'should not redirect if client has cached version'() {
+		expect:
+			mockMvc
+					.perform(
+						get(uuidOnly())
+								.header(IF_NONE_MATCH, FileExamples.TXT_FILE.getEtag()))
+					.andExpect(
+						status().isNotModified())
+	}
+
+	def 'should return 404 when redirecting unknown file'() {
+		expect:
+			mockMvc
+					.perform(
+						get('/download/' + FileExamples.NOT_FOUND_UUID))
+					.andExpect(
+						status().isNotFound())
+	}
+
 	def 'should send file if ETag not present'() {
 		expect:
 			mockMvc
@@ -166,6 +207,10 @@ class DownloadControllerSpec extends Specification {
 					status().isOk())
 					.andExpect(
 					header().string(CONTENT_TYPE, "text/plain"))
+	}
+
+	private static String uuidOnly() {
+		'/download/' + FileExamples.TXT_FILE_UUID
 	}
 
 	private static String toDateHeader(Instant lastModified) {
