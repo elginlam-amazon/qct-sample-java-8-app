@@ -6,9 +6,11 @@ import java.util.UUID;
 
 public class FileExamples {
 
-	public static final UUID TXT_FILE_UUID = UUID.randomUUID();
+	// Must be fixed, not random: the Groovy spec folds these into string literals at compile
+	// time, so a value regenerated at runtime could never match what the spec requests.
+	public static final UUID TXT_FILE_UUID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 	public static final FilePointer TXT_FILE = txtFile();
-	public static final UUID NOT_FOUND_UUID = UUID.randomUUID();
+	public static final UUID NOT_FOUND_UUID = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
 	private static FileSystemPointer txtFile() {
 		final URL resource = FileStorageStub.class.getResource("/download.txt");
